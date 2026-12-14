@@ -177,6 +177,8 @@ async function resolverContaFatura() {
 }
 
 async function aplicarContaNaFatura(invoiceId) {
+    return; // conta da fatura = conta do produto (sem forçar)
+    // (código abaixo mantido só como referência do que foi desligado)
     const contaId = await resolverContaFatura();
     if (!contaId) return;
     const linhas = await execute("account.move.line", "search_read", [[["move_id", "=", invoiceId], ["display_type", "=", "product"], ["account_id", "!=", contaId]]], { fields: ["id"] });
