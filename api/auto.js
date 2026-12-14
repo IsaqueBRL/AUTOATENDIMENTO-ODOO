@@ -184,6 +184,22 @@ async function aplicarContaNaFatura(invoiceId) {
     if (ids.length) await execute("account.move.line", "write", [ids, { account_id: contaId }]);
 }
 
+// Diário das faturas de venda: "VENDAS SEM NF" (registro numérico, sem valor fiscal). Só para fatura NOVA e provisória.
+async function definirDiarioVendasSemNF(invoiceId) {
+    try {
+        const jId = await cached("diario_vendas_sem_nf", 10 * 60 * 1000, async () => {
+            const j = await execute("account.journal", "search_read", [[["type", "=", "sale"], ["name", "=ilike", "VENDAS SEM NF"]]], { fields: ["id"], limit: 1 });
+            return (j && j[0] && j[0].id) || 0;
+        });
+        if (!jId) return;
+        const f = await execute("account.move", "read", [[invoiceId]], { fields: ["state", "name", "journal_id"] });
+        if (!f || !f[0] || f[0].state !== "draft" || (f[0].name && f[0].name !== "/")) return;
+        if (Array.isArray(f[0].journal_id) && f[0].journal_id[0] === jId) return;
+        await execute("account.move", "write", [[invoiceId], { journal_id: jId }]);
+        await aplicarContaNaFatura(invoiceId); // trocar o diário pode refazer a conta das linhas
+    } catch (e) { console.error("diário VENDAS SEM NF não aplicado", semCpf(e.message)); }
+}
+
 async function criarFatura(orderId) {
     const ctx = { active_model: "sale.order", active_id: orderId, active_ids: [orderId] };
     const antes = await execute("sale.order", "read", [[orderId]], { fields: ["invoice_ids"] });
@@ -474,6 +490,7 @@ async function finalizarPedido(orderId, vencimento) {
                     await aplicarContaNaFatura(f.id);
                     await execute("account.move", "write", [[f.id], { invoice_date: hojeISO(), invoice_date_due: vencimento }]);
                 }
+                await definirDiarioVendasSemNF(f.id);
                 await execute("account.move", "action_post", [[f.id]]);
             }
         }
