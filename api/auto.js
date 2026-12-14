@@ -463,6 +463,20 @@ async function finalizarPedido(orderId, vencimento) {
             await aplicarContaNaFatura(faturas[0]);
             await execute("account.move", "write", [[faturas[0]], { invoice_date: hojeISO(), invoice_date_due: vencimento }]);
         }
+        // A fatura agora é LANÇADA na hora (antes ficava Provisória). Também lança uma que ficou provisória
+        // de uma tentativa anterior deste mesmo pedido (reenvio).
+        const ped = await execute("sale.order", "read", [[orderId]], { fields: ["invoice_ids"] });
+        const idsF = (ped && ped[0] && ped[0].invoice_ids) || [];
+        if (idsF.length) {
+            const provisorias = await execute("account.move", "search_read", [[["id", "in", idsF], ["state", "=", "draft"], ["move_type", "=", "out_invoice"]]], { fields: ["id"] });
+            for (const f of (provisorias || [])) {
+                if (!faturas.includes(f.id)) {
+                    await aplicarContaNaFatura(f.id);
+                    await execute("account.move", "write", [[f.id], { invoice_date: hojeISO(), invoice_date_due: vencimento }]);
+                }
+                await execute("account.move", "action_post", [[f.id]]);
+            }
+        }
     } catch (e) {
         console.error("fatura do pedido", orderId, semCpf(e.message));
     }
