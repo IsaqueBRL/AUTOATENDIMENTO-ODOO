@@ -473,13 +473,23 @@ async function resultadoDoPedido(orderId, forma, vencimento) {
 }
 
 // Tudo o que vem depois de o pedido estar confirmado e a entrega feita (não desfaz o pedido se falhar)
+// Dia da fatura = dia do pedido (no fuso da loja): as duas datas são sempre iguais.
+async function diaDoPedido(orderId) {
+    try {
+        const p = await execute("sale.order", "read", [[orderId]], { fields: ["date_order"] });
+        const t = new Date(String((p && p[0] && p[0].date_order) || "").replace(" ", "T") + "Z");
+        if (!isNaN(t)) return t.toLocaleDateString("sv-SE", { timeZone: FUSO });
+    } catch (e) { /* usa hoje */ }
+    return hojeISO();
+}
+
 async function finalizarPedido(orderId, vencimento) {
     try { await destravar(orderId); } catch (e) { console.error("destravar", orderId, semCpf(e.message)); }
     try {
         const faturas = await criarFatura(orderId);
         if (faturas.length) {
             await aplicarContaNaFatura(faturas[0]);
-            await execute("account.move", "write", [[faturas[0]], { invoice_date: hojeISO(), invoice_date_due: vencimento }]);
+            await execute("account.move", "write", [[faturas[0]], { invoice_date: await diaDoPedido(orderId), invoice_date_due: vencimento }]);
         }
         // A fatura agora é LANÇADA na hora (antes ficava Provisória). Também lança uma que ficou provisória
         // de uma tentativa anterior deste mesmo pedido (reenvio).
@@ -490,7 +500,7 @@ async function finalizarPedido(orderId, vencimento) {
             for (const f of (provisorias || [])) {
                 if (!faturas.includes(f.id)) {
                     await aplicarContaNaFatura(f.id);
-                    await execute("account.move", "write", [[f.id], { invoice_date: hojeISO(), invoice_date_due: vencimento }]);
+                    await execute("account.move", "write", [[f.id], { invoice_date: await diaDoPedido(orderId), invoice_date_due: vencimento }]);
                 }
                 await definirDiarioVendasSemNF(f.id);
                 await execute("account.move", "action_post", [[f.id]]);
