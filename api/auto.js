@@ -37,6 +37,19 @@ class ErroPublico extends Error {
     constructor(msg, status = 400) { super(msg); this.publico = true; this.status = status; }
 }
 
+// ---------- contagem geral de estoque ----------
+// O app mobile marca o local como "em contagem" (30 min, renovados). Enquanto isso, ninguém vende ali.
+async function estoqueEmContagem(wh) {
+    try {
+        const locId = Array.isArray(wh.lot_stock_id) ? wh.lot_stock_id[0] : null;
+        if (!locId) return false;
+        const t = await execute("ir.config_parameter", "get_param", ["deuris.contagem_estoque." + locId]);
+        if (!t) return false;
+        const c = JSON.parse(String(t));
+        return !!(c && c.ate > Date.now());
+    } catch (e) { return false; }     // falha de leitura nunca derruba a venda
+}
+
 // ---------- datas ----------
 function hojeISO() {
     return new Date().toLocaleDateString("sv-SE", { timeZone: FUSO }); // AAAA-MM-DD
@@ -708,6 +721,8 @@ export default async function handler(req, res) {
             }
 
             const promessa = serializar("wh" + wh.id, async () => {
+                // contagem geral de estoque em andamento (feita no app mobile): o local não vende até terminar
+                if (await estoqueEmContagem(wh)) throw new ErroPublico("O estoque deste local está sendo ajustado agora. Tente novamente em alguns minutos.", 409);
                 const parceiro = await parceiroPorCpf(cpf);
                 if (!parceiro) throw new ErroPublico("Cadastro não encontrado. Informe seu CPF novamente.", 404);
                 const r = await criarPedido({ wh, parceiro, itens, forma, vencimento, requestId });
