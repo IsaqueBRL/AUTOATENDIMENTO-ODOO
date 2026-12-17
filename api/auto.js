@@ -189,6 +189,12 @@ async function aplicarContaNaFatura(invoiceId) {
 // Diário das faturas de venda: "VENDAS SEM NF" (registro numérico, sem valor fiscal). Só para fatura NOVA e provisória.
 async function definirDiarioVendasSemNF(invoiceId) {
     try {
+                // "Banco destinatário" da fatura fica em branco (o Odoo novo preenche com a conta da empresa por conta própria)
+                const limparBanco = async () => {
+                    const b = await execute("account.move", "read", [[invoiceId]], { fields: ["state", "partner_bank_id"] });
+                    if (b && b[0] && b[0].state === "draft" && b[0].partner_bank_id) await execute("account.move", "write", [[invoiceId], { partner_bank_id: false }]);
+                };
+                await limparBanco();
         const jId = await cached("diario_vendas_sem_nf", 10 * 60 * 1000, async () => {
             const j = await execute("account.journal", "search_read", [[["type", "=", "sale"], ["name", "=ilike", "VENDAS SEM NF"]]], { fields: ["id"], limit: 1 });
             return (j && j[0] && j[0].id) || 0;
@@ -198,6 +204,7 @@ async function definirDiarioVendasSemNF(invoiceId) {
         if (!f || !f[0] || f[0].state !== "draft" || (f[0].name && f[0].name !== "/")) return;
         if (Array.isArray(f[0].journal_id) && f[0].journal_id[0] === jId) return;
         await execute("account.move", "write", [[invoiceId], { journal_id: jId }]);
+                await limparBanco();
         await aplicarContaNaFatura(invoiceId); // trocar o diário pode refazer a conta das linhas
     } catch (e) { console.error("diário VENDAS SEM NF não aplicado", semCpf(e.message)); }
 }
